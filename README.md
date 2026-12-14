@@ -1,88 +1,86 @@
-# devforge-doom-template
+# Can It Play DOOM? — Zero-Shot ViZDoom RL Agent
 
-Starter template for **Yugaantar 2026 · DevForge — Track 1: "Can It Play DOOM?"**
+> Built during **Yugaantar 2026 · DevForge (Track 1: "Can It Play DOOM?")** — a 20-hour hackathon sprint on 3 local MacBooks (no cloud, no Colab).
 
-> For decades, *"Can it run DOOM?"* was the ultimate hardware test. Now: **can your neural network
-> actually play DOOM?** Train an agent that plays unseen levels **zero-shot**: survive ambushes,
-> navigate multi-room layouts, find keycards, unlock doors and reach the exit.
+A custom recurrent reinforcement learning agent trained from scratch with PPO to play **unseen DOOM levels zero-shot**: navigating multi-room layouts, surviving ambushes, collecting keycards, unlocking doors, and reaching exits using ego-centric spatial sensors.
 
-No dataset is provided. Your agent learns by interacting with the engine.
+---
 
-## Quickstart
+## Hackathon Context & Origin
 
-1. Click **"Use this template"** on GitHub to create your team's (public) repository.
-2. Set up the environment (Python 3.13, [uv](https://docs.astral.sh/uv/)):
+This project was built in a **20-hour, 3-member team sprint** on top of the official DevForge `doom_env` ViZDoom Gymnasium starter wrapper (`env/`, `maps/`, `validate.py`, `tests/`).
 
-   ```bash
-   uv sync                 # installs vizdoom, gymnasium and the official wrapper (env/) in editable mode
-   uv run python validate.py
-   ```
+- **Original team hackathon repository:** [`Atharv1507/CAN-IT-PLAY-DOOM`](https://github.com/Atharv1507/CAN-IT-PLAY-DOOM)
+- **Team plan & task split:** See [`PLAN.md`](PLAN.md) and [`docs/DOOM_Project_Brief_v3.pdf`](docs/DOOM_Project_Brief_v3.pdf)
+- **Why this repo has a single consolidated commit:** During the hackathon, code and checkpoints were pushed into one team member's repository; this mirror preserves a clean standalone copy on my profile (`PartishThero`) with the final `model.pt` weights intact via Git LFS.
+- **My role (Person 3 — Model & Submission):** Designed and implemented [`submission/model.py`](submission/model.py) (`RayEncoder`, `EntityEncoder`, `VitalsEncoder`, `GRU` + episodic memory, privileged critic, and 5 discrete action heads), [`submission/agent.py`](submission/agent.py) (checkpoint loading, memory resets, `<40 ms` CPU inference), hosted Training Run B (`training/configs/runB*.json`), and handled `validate.py` & Git LFS weights packaging.
 
-   Or use the official image, which is exactly what the scorer runs:
+---
 
-   ```bash
-   docker build -t devforge-doom .            # or: docker pull <official image tag, announced>
-   python validate.py --docker --image devforge-doom   # installs requirements.txt, then runs sandboxed like the scorer
-   ```
+## Agent Architecture (`submission/model.py`)
 
-3. Replace the random baseline in `submission/agent.py` with your trained agent.
-4. Put weights in `submission/weights/` (Git LFS) and training code in `training/`.
-5. Run `python validate.py --docker` and submit your repo URL.
+Rather than encoding slow raw `rgb`/`depth` frames on laptop hardware, `DoomNet` consumes structured ego-centric observations (`rays`, `visible_entities`, `vitals`):
 
-**Platforms:** Linux (x86-64/ARM), macOS on Apple Silicon (macOS 15+) and Windows (x86-64) all
-work with `uv sync` and `validate.py`. Intel Macs have no `vizdoom` 1.3.3 wheel: use Docker or a
-Linux machine. Evaluation runs on Linux, so `validate.py --docker` is the closest check.
+- **`RayEncoder`:** Circular-padded 1D CNN (`Conv1d` + `GELU` + `LayerNorm`) over 64 ego-centric rays (`distance` + 6-class one-hot `hit_type`).
+- **`EntityEncoder`:** Masked attention pooling over up to 32 visible entities using learned entity-type embeddings and velocity-compressed spatial features.
+- **`VitalsEncoder`:** Normalized MLP over 17 player vitals (health, armor, weapon/ammo, 6 keycards/skulls, and velocity).
+- **Short-Term & Episodic Memory:** A `GRU` (`hidden_size=256`) paired with a 64-slot episodic memory bank (`mem_dim=128`) so the agent can remember locked doors after finding a keycard.
+- **Multi-Head Actor + Privileged Critic:** 5 discrete action heads (`move`, `turn`, `attack`, `use`, `weapon`) mapped to ViZDoom's 9-button `MultiBinary` space, trained with an asymmetric privileged critic head.
+- **Fast CPU Inference:** Evaluated at `~0.95–1.34 ms` mean (`~2.3–3.1 ms` p99) per decision on 1 CPU thread (`training/results.csv`), well under the 40 ms evaluation budget.
 
-## Repository layout
+---
 
-```
-env/                  official ViZDoom Gymnasium wrapper (doom_env): spaces, sensors, protocol, limits
-maps/                 one small test map (NOT an evaluation map); bring your own for training
-submission/agent.py   your DoomAgent: the evaluation entry point
-submission/weights/   model weights (Git LFS)
-training/             your training pipeline
-validate.py           run before submitting
-tests/                tests for the wrapper and validator (uv run pytest)
-docs/                 contract, rules, submission guide, evaluation details
-```
+## Training Pipeline (`training/`)
 
-## Using the environment
+- **Custom PPO (`training/ppo.py`, `training/train.py`):** Built without off-the-shelf RL libraries, using shaped rewards aligned with the competition scorer (`training/rewards.py`).
+- **Procedural Map Curriculum (`training/maps/udmf_gen.py`):** Multi-stage curriculum across generated UDMF WADs (`training/maps/wads/`), progressing from navigation and combat to keycard-locked multi-room stages (`runA*.json`, `runB*.json`).
+- **Trained Weights:** Stored at `submission/weights/model.pt` via Git LFS (`4.2 MB`).
+- **Evaluation Logs:** Checkpoint progression across held-out stages is tracked in [`training/results.csv`](training/results.csv).
 
-```python
-from doom_env import make_env
+---
 
-env = make_env("maps/two_rooms.wad")     # test map; use your own maps for training
-obs, info = env.reset(seed=0)
-obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+## Quickstart & Validation
+
+Set up the environment using Python 3.13 and [uv](https://docs.astral.sh/uv/):
+
+```bash
+git lfs pull            # ensure submission/weights/model.pt is fetched
+uv sync                 # installs vizdoom, gymnasium, and env/ in editable mode
+uv run python validate.py
 ```
 
-Observations are a dict of `rgb`, `depth`, `vitals`, `rays` and `visible_entities`, all
-ego-centric and partially observable. See [docs/CONTRACT.md](docs/CONTRACT.md).
-The wrapper's `reward` is a basic default for convenience. Shape your own reward for training.
+Or validate inside the official Docker evaluation container:
 
-**Compute tip:** training only on raw pixels is expensive. The `rays`, `visible_entities` and
-`vitals` signals run thousands of steps per second on a CPU. Hybrid pixel + spatial models are welcome.
+```bash
+docker build -t devforge-doom .
+python validate.py --docker --image devforge-doom
+```
 
-## Hardware at evaluation
+Run the test suite:
 
-One NVIDIA **RTX 3090 (24 GB)** shared between evaluation workers. Each agent gets **2 GB VRAM,
-8 GB RAM and 1 CPU thread**, so keep models compact and inference fast
-(see [hardware](docs/EVALUATION.md#hardware) and [timeouts](docs/EVALUATION.md#timeouts)).
-`validate.py` runs your agent under the same CPU/RAM limits and reports GPU memory.
+```bash
+uv run pytest
+```
 
-## Documentation
+---
 
-| Doc | What's inside |
-| --- | --- |
-| [docs/CONTRACT.md](docs/CONTRACT.md) | Observation/action spaces and the `DoomAgent` interface |
-| [docs/RULES.md](docs/RULES.md) | Ground rules: what's allowed, what gets you disqualified |
-| [docs/SUBMISSION.md](docs/SUBMISSION.md) | Submission checklist, Git LFS, 1 GB limit, `requirements.txt` |
-| [docs/EVALUATION.md](docs/EVALUATION.md) | Map tiers, scoring categories, timeouts, replays |
+## Repository Layout
 
-## Rules in one minute
-
-- Actions must come from **trained neural parameters**: no rule trees, no `A*`/Dijkstra, no `atan2` aimbots,
-  no unmodified off-the-shelf SB3.
-- Change anything you want **during training**. Evaluation uses the **vanilla engine**, the
-  official wrapper and **unseen maps**.
-- Create the repo during the hackathon. Libraries are fine; the core architecture and training must be yours.
+```text
+CAN-IT-PLAY-DOOM/
+├── submission/
+│   ├── model.py              # DoomNet (RayEncoder, EntityEncoder, VitalsEncoder, GRU + episodic memory)
+│   ├── agent.py              # DoomAgent evaluation entrypoint
+│   └── weights/model.pt      # Final trained checkpoint (Git LFS)
+├── training/
+│   ├── ppo.py, train.py      # Custom PPO training loop
+│   ├── rewards.py, envs.py   # Shaped rewards & vectorized training env
+│   ├── configs/              # Run A & Run B curriculum configs
+│   ├── maps/                 # UDMF generator + generated/held-out WADs
+│   ├── evaluate.py           # Held-out checkpoint evaluator
+│   └── results.csv           # Evaluation metrics across training checkpoints
+├── env/                      # Official DevForge ViZDoom Gymnasium wrapper (doom_env)
+├── docs/                     # Brief PDF, CONTRACT.md, RULES.md, EVALUATION.md, SUBMISSION.md
+├── PLAN.md                   # 20-hour, 3-MacBook team execution plan
+└── validate.py               # Official submission validator
+```
