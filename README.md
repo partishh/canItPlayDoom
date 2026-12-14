@@ -12,7 +12,7 @@ This project was built in a **20-hour, 3-member team sprint** on top of the offi
 
 - **Original team hackathon repository:** [`Atharv1507/CAN-IT-PLAY-DOOM`](https://github.com/Atharv1507/CAN-IT-PLAY-DOOM)
 - **Team plan & task split:** See [`PLAN.md`](PLAN.md) and [`docs/DOOM_Project_Brief_v3.pdf`](docs/DOOM_Project_Brief_v3.pdf)
-- **Why this repo has a single consolidated commit:** During the hackathon, code and checkpoints were pushed into one team member's repository; this mirror preserves a clean standalone copy on my profile (`PartishThero`) with the final `model.pt` weights intact via Git LFS.
+- **Why this repo has a single consolidated commit:** During the hackathon, code and checkpoints were pushed into one team member's repository; this mirror preserves a clean standalone copy on my profile (`partishh`) with the final `model.pt` weights intact via Git LFS.
 - **My role (Person 3 — Model & Submission):** Designed and implemented [`submission/model.py`](submission/model.py) (`RayEncoder`, `EntityEncoder`, `VitalsEncoder`, `GRU` + episodic memory, privileged critic, and 5 discrete action heads), [`submission/agent.py`](submission/agent.py) (checkpoint loading, memory resets, `<40 ms` CPU inference), hosted Training Run B (`training/configs/runB*.json`), and handled `validate.py` & Git LFS weights packaging.
 
 ---
