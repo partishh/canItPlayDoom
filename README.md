@@ -67,7 +67,7 @@ uv run pytest
 ## Repository Layout
 
 ```text
-CAN-IT-PLAY-DOOM/
+canItPlayDoom/
 ├── submission/
 │   ├── model.py              # DoomNet (RayEncoder, EntityEncoder, VitalsEncoder, GRU + episodic memory)
 │   ├── agent.py              # DoomAgent evaluation entrypoint
